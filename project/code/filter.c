@@ -1,6 +1,11 @@
 #include "zf_common_headfile.h"
 
 
+/**
+ * @file filter.c
+ * @brief 陀螺仪滤波、安装姿态补偿、四元数积分及识别位姿去重。
+ * @details 角速度输入使用度/秒，姿态输出使用弧度；滤波采样率为 200 Hz。
+ */
 #include "filter.h"
 #include <float.h> 
 #include <string.h>
@@ -17,6 +22,10 @@ float q0 = 1.0f, q1 = 0.0f, q2 = 0.0f, q3 = 0.0f;
 float	gyrox_bias,gyroy_bias,gyroz_bias;
 float install_roll,install_pitch;
 
+/**
+ * @brief 清零二阶低通滤波器的输入和输出历史。
+ * @param[out] f 非空滤波器实例。
+ */
 void GyroLPF2_Init(GyroLPF2_t *f)
 {
     f->x1 = 0.0f;
@@ -32,6 +41,12 @@ GyroLPF2_t gyro_lpf_z;
  * Butterworth 
  * Fs = 200 Hz
  * Fc = 20 Hz
+ */
+/**
+ * @brief 执行一次 200 Hz 采样、20 Hz 截止的二阶低通滤波。
+ * @param[in,out] f 非空历史状态，每轴应使用独立实例。
+ * @param[in] x 当前采样值。
+ * @return 滤波结果，单位与输入一致。
  */
 float GyroLPF2_Update(GyroLPF2_t *f, float x)
 {
@@ -55,6 +70,12 @@ float GyroLPF2_Update(GyroLPF2_t *f, float x)
 
 
 
+/**
+ * @brief 用位级初值和一次牛顿迭代近似计算倒数平方根。
+ * @param[in] x 大于零的平方模。
+ * @return 1/sqrt(x) 的近似值。
+ * @note 现有实现依赖目标平台的 32 位 long 和 float 表示。
+ */
 float invSqrt(float x) {
     float halfx = 0.5f * x;
     float y = x;
@@ -65,6 +86,13 @@ float invSqrt(float x) {
     return y;
 }
 
+/**
+ * @brief 由欧拉角初始化全局四元数 q0..q3。
+ * @param[in] roll 横滚角，弧度。
+ * @param[in] pitch 俯仰角，弧度。
+ * @param[in] yaw 偏航角，弧度。
+ * @note 不复位 Quaternion_Update 内部的偏航展开历史。
+ */
 void Quaternion_Init(float roll, float pitch, float yaw) 
 {
     float cr = cosf(roll * 0.5f);
@@ -82,6 +110,14 @@ void Quaternion_Init(float roll, float pitch, float yaw)
 
 
 
+/**
+ * @brief 积分三轴角速度，归一化四元数并连续展开偏航角。
+ * @param[in] gx X 轴角速度，度/秒。
+ * @param[in] gy Y 轴角速度，度/秒。
+ * @param[in] gz Z 轴角速度，度/秒。
+ * @param[in] dt 采样周期，秒。
+ * @note 修改全局四元数及 gyrox/gyroy/gyroz，不支持并发调用。
+ */
 void Quaternion_Update(float gx, float gy, float gz, float dt)
 {
     float wx = gx * (PI / 180.0f);
@@ -135,6 +171,11 @@ void Quaternion_Update(float gx, float gy, float gz, float dt)
 
 
 //
+/**
+ * @brief 将接近直角方向的姿态角量化为识别方向。
+ * @param[in] angle 有限角度值，弧度。
+ * @return 0/1/2/3 对应 0、PI/2、正负 PI、-PI/2；超出容差返回 -1。
+ */
 int8_t quantize_direction(float angle)
 {
     while (angle >= PI)  angle -= 2.0f * PI;
@@ -153,6 +194,13 @@ int8_t quantize_direction(float angle)
 
 
 
+/**
+ * @brief 查询同方向且 X/Y 距离均在容差内的历史位姿。
+ * @param[in] x 地图 X 坐标。
+ * @param[in] y 地图 Y 坐标。
+ * @param[in] dir 离散方向 0..3。
+ * @return 存在匹配记录时为 true。
+ */
 bool is_same_as_history(uint16_t x, uint16_t y, int8_t dir)
 {
     for (uint8_t i = 0; i < hist_cnt; i++)
@@ -171,6 +219,12 @@ bool is_same_as_history(uint16_t x, uint16_t y, int8_t dir)
     return false;
 }
 
+/**
+ * @brief 追加识别位姿，历史已满时忽略本次记录。
+ * @param[in] x 地图 X 坐标。
+ * @param[in] y 地图 Y 坐标。
+ * @param[in] dir 已通过量化检查的方向 0..3。
+ */
 void record_pose(uint16_t x, uint16_t y, int8_t dir)
 {
     if (hist_cnt < MAX_RECORD)
@@ -183,6 +237,7 @@ void record_pose(uint16_t x, uint16_t y, int8_t dir)
 }
 
 
+/** @brief 清空识别历史和计数，供切换关卡时调用。 */
 void clear_pose_history(void)
 {
     memset(history, 0, sizeof(history));
@@ -191,6 +246,13 @@ void clear_pose_history(void)
 
 
 
+/**
+ * @brief 根据全局偏航角和历史记录判断是否允许新识别。
+ * @param[in] x 当前地图 X 坐标。
+ * @param[in] y 当前地图 Y 坐标。
+ * @param[out] dir_out 非空方向输出指针，仅成功时写入。
+ * @return 朝向满足容差且位姿不重复时为 true。
+ */
 bool allow_recognition(uint16_t x,uint16_t y,int8_t *dir_out)
 {
 
@@ -204,6 +266,10 @@ bool allow_recognition(uint16_t x,uint16_t y,int8_t *dir_out)
 }
 
 
+/**
+ * @brief 根据校准安装角，对三轴向量执行原地旋转补偿。
+ * @param[in,out] vector 非空三轴向量，转换前后单位不变。
+ */
 void Posture_Transition(Vector3f * vector)
 	{
 		float cos_p = cosf(install_roll);
@@ -222,6 +288,11 @@ void Posture_Transition(Vector3f * vector)
 	
 
 
+/**
+ * @brief 静止采样估计安装角和陀螺仪零偏，再初始化单位四元数。
+ * @pre IMU 已初始化且车体静止，累加全局量处于启动初值。
+ * @note 两轮各采样 400 次、间隔 5 ms，阻塞约 4 秒加读取耗时。
+ */
 void calibrate(void)
 {
 	for(uint16_t i=0;i<400;i++)

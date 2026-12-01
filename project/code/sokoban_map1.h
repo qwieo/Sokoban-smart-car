@@ -1,3 +1,8 @@
+/**
+ * @file sokoban_map1.h
+ * @brief 第一关地图解析结果及复位接口。
+ * @details 坐标 x 为列、y 为行；先解析地图，再调用第一关求解器。
+ */
 #ifndef SOKOBAN_MAP1_H
 #define SOKOBAN_MAP1_H
 

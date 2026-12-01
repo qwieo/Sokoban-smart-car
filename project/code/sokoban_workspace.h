@@ -1,3 +1,9 @@
+/**
+ * @file sokoban_workspace.h
+ * @brief 固定容量搜索节点、路径、识别 DP 及关卡联合工作区布局。
+ * @details 联合体按互斥阶段复用 RAM；切换活动成员后旧阶段内容失效。
+ * @warning 规划器不可并发、递归重入或在其他规划过程中清零本工作区。
+ */
 #ifndef SOKOBAN_WORKSPACE_H
 #define SOKOBAN_WORKSPACE_H
 

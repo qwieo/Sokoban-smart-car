@@ -1,5 +1,11 @@
 
 
+/**
+ * @file motor&motion.h
+ * @brief 电机引脚、速度换算系数与运动控制接口。
+ * @details 实际控制周期与坐标约定见 motor&motion.c；M1..M4 为计数增量。
+ * @note mecanum_spin_move 仅保留声明，本模块当前未提供实现。
+ */
 #ifndef __MM__H__
 #define __MM__H__
 #include "pid.h"

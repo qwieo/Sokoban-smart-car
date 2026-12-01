@@ -1,9 +1,15 @@
 
 
+/**
+ * @file motor&motion.c
+ * @brief 四轮编码器采样、麦克纳姆轮速度分配和位置姿态串级控制。
+ * @details 位置与视觉坐标一致，姿态使用弧度，平移指令使用 dm/s。
+ * 周期由 CONTROL_DT 定义，速度环使用本周期的编码器增量。
+ */
 #include "motor&motion.h"
 #define Kw 1.9f
 #define MAX_ANGLE_SPEED  2*PI   // rad/s
-#define CONTROL_DT       0.005f  // 100Hz
+#define CONTROL_DT       0.005f  // 5 ms，对应 200 Hz 控制更新。
 extern volatile char back_home;
 float ACCEL_LIMIT_TRIGGER_DMPS =8.f;
 int16 M1,M2,M3,M4;
@@ -21,16 +27,33 @@ extern  fuzzy_pd_t fuzzy_x;
 extern  fuzzy_pd_t fuzzy_y;
 
 //
+/**
+ * @brief 将数值约束到闭区间。
+ * @param[in] x 原始值。
+ * @param[in] low 下限。
+ * @param[in] up 上限，调用方保证不小于 low。
+ * @return 限幅后的数值。
+ */
 float fclip(float x,float low,float up)
 	{
     return x > up ? up : x < low ? low : x;
 	}
 
+/**
+ * @brief 获取有限浮点数的符号。
+ * @param[in] x 待判断值。
+ * @return 正数为 1，负数为 -1，零为 0。
+ */
 int signf(float x)
 {
     return (x > 0.0f) - (x < 0.0f);
 }
 
+/**
+ * @brief 将角度舍入到最近的 PI/2 整数倍并归一化。
+ * @param[in] angle 输入角，弧度。
+ * @return atan2 表示范围内的直角方向，弧度。
+ */
 static float quantize_angle_90(float angle)
 {
     float q = roundf(angle / HALF_PI_F) * HALF_PI_F;
@@ -41,6 +64,18 @@ static float quantize_angle_90(float angle)
 
 
 
+/**
+ * @brief 对超过触发阈值的加速请求限制速度向量变化量。
+ * @param[in] current_x 当前 X 速度，dm/s。
+ * @param[in] current_y 当前 Y 速度，dm/s。
+ * @param[in] target_x 目标 X 速度，dm/s。
+ * @param[in] target_y 目标 Y 速度，dm/s。
+ * @param[in] max_accel_dmps2 允许加速度，dm/s^2。
+ * @param[in] dt 更新周期，秒。
+ * @param[out] output_x 非空 X 速度输出。
+ * @param[out] output_y 非空 Y 速度输出。
+ * @note 减速及速度模变化未超过触发阈值的请求直接通过。
+ */
 static void limit_translation_acceleration(
     float current_x, float current_y,
     float target_x, float target_y,
@@ -88,6 +123,17 @@ static void limit_translation_acceleration(
 
 
 
+/**
+ * @brief 更新角度环和位置环，生成车体坐标系速度指令。
+ * @param[in] raw_target_y 世界坐标系目标 Y，与 curr_y 同单位、同方向。
+ * @param[in] raw_target_x 世界坐标系目标 X。
+ * @param[in] raw_target_angle 目标偏航角，弧度。
+ * @param[in] curr_y 当前世界 Y 坐标。
+ * @param[in] curr_x 当前世界 X 坐标。
+ * @param[in] curr_angle 当前偏航角，弧度。
+ * @note 角误差未进入 0.08 rad 容差时平移输出为零；输出写入
+ * vel_x_robot/vel_y_robot/vel_w_cmd，需另调用 mecanum_basic 驱动电机。
+ */
 void mecanum_cascade_control(
     float raw_target_y,
     float raw_target_x,
@@ -247,6 +293,13 @@ void mecanum_cascade_control(
 
 
 
+/**
+ * @brief 分解车体速度并执行四路增量 PID，更新 PWM 和方向引脚。
+ * @param[in] y 车体 Y 平移速度，dm/s。
+ * @param[in] x 车体 X 平移速度，dm/s。
+ * @param[in] w 转向控制量，通过 Kw 换算为轮速差。
+ * @pre 电机和编码器已初始化，M1..M4 已更新为本周期增量。
+ */
 void mecanum_basic(float y,float x,float w)
 {
 
@@ -303,6 +356,7 @@ void mecanum_basic(float y,float x,float w)
 
 
 
+/** @brief 初始化四路 17 kHz 电机 PWM 和方向 GPIO，初始占空比为零。 */
 void Motor_Init(void)
 {
 		pwm_init(mo1, 17000, 0);
@@ -315,6 +369,7 @@ void Motor_Init(void)
 		gpio_init(C6,GPO,GPIO_LOW,GPO_PUSH_PULL);
 }
 
+/** @brief 按当前板级引脚映射初始化四路方向编码器。 */
 void encoder_init(void)
 {
 	encoder_dir_init(QTIMER1_ENCODER1,QTIMER1_ENCODER1_CH1_C0,QTIMER1_ENCODER1_CH2_C1);
@@ -325,6 +380,11 @@ void encoder_init(void)
 
 
 
+/**
+ * @brief 读取并清零四路编码器，统一轮子方向后保存至 M1..M4。
+ * @return 四轮本周期增量的整数平均值，单位为编码器计数。
+ * @note 读取后硬件计数清零，采样周期应与控制换算系数保持一致。
+ */
 int16 get_encoder(void)
 {
 	M1=encoder_get_count(QTIMER2_ENCODER1);

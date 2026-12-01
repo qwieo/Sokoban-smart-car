@@ -1,5 +1,11 @@
 
 
+/**
+ * @file position_fusion.h
+ * @brief 里程计与视觉位置融合的状态、尺度参数和接口。
+ * @details 坐标单位沿用相机观测，角度为弧度。调用契约见 position_fusion.c。
+ * @note CameraMedian_Init/Update 仅保留声明，本文件对应实现中未定义。
+ */
 #ifndef POSITION_FUSION_H
 #define POSITION_FUSION_H
 #include <stdint.h>

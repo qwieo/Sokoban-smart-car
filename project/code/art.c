@@ -1,5 +1,11 @@
 
 
+/**
+ * @file art.c
+ * @brief ART 视觉串口初始化、地图解包与接收中断。
+ * @details UART1 接收地图、运动目标和阶段标志；UART4 接收识别结果。
+ * 接收缓冲区及握手标志由中断更新，主循环消费，调用方需协调访问。
+ */
 #include "art.h"
 char uart_buffer[RAW_DATA_LEN];
 uint8_t cmd_buffer[CMD_DATA_LEN];
@@ -27,6 +33,7 @@ extern volatile char regpoint;
 extern volatile char level_passed;
 extern volatile char back_home;
 
+/** @brief 以 115200 波特率初始化 UART1/UART4，启用优先级为 1 的接收中断。 */
 void ART_init(void)
 {
 
@@ -38,6 +45,12 @@ void ART_init(void)
 	 uart_rx_interrupt(UART_4,1);
 }
 
+/**
+ * @brief 计算初值为 0、多项式为 0x31、高位优先的 CRC-8。
+ * @param[in] data 至少包含 length 字节的有效缓冲区。
+ * @param[in] length 校验字节数。
+ * @return 无最终异或处理的 8 位校验值。
+ */
 uint8_t cal_crc8(const char *data, uint16_t length)
 {
     uint8_t crc = 0x00; 
@@ -61,6 +74,12 @@ uint8_t cal_crc8(const char *data, uint16_t length)
     return crc;
 }
 
+/**
+ * @brief 查找字符串长度，最多检查 1000 字节。
+ * @param[in] arr 有效字符数组，终止符之前的字节必须可读。
+ * @return 首个零字节下标；前 1000 字节无零时返回 1000。
+ * @warning 不接收实际容量，不能用于不足 1000 字节且未终止的数组。
+ */
 uint16_t get_length_to_zero(char *arr) 
 {
     uint16_t length = 0;
@@ -71,6 +90,11 @@ uint16_t get_length_to_zero(char *arr)
     return length;
 }
 
+/**
+ * @brief 将接收数据按行复制为 12x16 地图。
+ * @param[out] map 完整地图存储区，每行不额外追加终止符。
+ * @param[in] buffer 已完成接收和校验的连续 192 字节数据。
+ */
 void update_map_from_uart(char map[12][16], char *buffer) {
     int buf_index = 0;
 
@@ -84,6 +108,11 @@ void update_map_from_uart(char map[12][16], char *buffer) {
     }
 }
 
+/**
+ * @brief UART1 单字节接收状态机，发布地图、坐标和阶段握手标志。
+ * @details 地图帧验证 CRC；命令帧按大端解析坐标并清除 cmd_received。
+ * @note 在中断上下文执行；命令帧和标志帧没有地图帧的 CRC 校验步骤。
+ */
 void LPUART1_IRQHandler(void)
 {
 		static uint8_t temp = 0;
@@ -196,6 +225,11 @@ void LPUART1_IRQHandler(void)
 
 
 
+/**
+ * @brief 处理 UART4 识别接收状态，尾字节匹配后发布 art1sendvariety。
+ * @note 当前 WAIT_HEADER 没有 break，会继续进入 RECEIVE_DATA；
+ * 此处记录现有流程，不改变协议处理行为。
+ */
 void LPUART4_IRQHandler(void)
 {
     static uint8_t temp = 0;

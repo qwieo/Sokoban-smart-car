@@ -1,3 +1,11 @@
+/**
+ * @file sokoban_solver3.c
+ * @brief 第三关炸墙、识别路线、带标签推箱及兼容分段规划实现。
+ * @details 应用入口先炸墙再执行 N-1 识别，识别完成后生成推箱路径。
+ * BFS 前驱采用半字节动作编码；识别 DP 与推箱 Beam 使用互斥工作区。
+ * @note 文件保留旧分段和联合规划接口；main.c 通过 sokoban.c 选择
+ * 当前阶段入口。静态状态与缓冲区不可被多个调用上下文并发使用。
+ */
 #include <string.h>
 #include <stdlib.h>
 #include "sokoban_solver3.h"
@@ -253,6 +261,11 @@ static void bfs_decode_full_state3(
     *by3 = box3 >> 4;
 }
 
+/**
+ * @brief 读取压缩前驱表中的一个 4 位动作码。
+ * @param[in] state3 有效紧凑状态下标。
+ * @return 行走/推动动作码，或 ROOT/UNVISITED 标记。
+ */
 static uint8_t bfs_parent_code_get3(uint16_t state3)
 {
     uint8_t packed3 = bfs_parent_code3[state3 >> 1];
@@ -260,6 +273,11 @@ static uint8_t bfs_parent_code_get3(uint16_t state3)
                          : (uint8_t)(packed3 & 0x0Fu);
 }
 
+/**
+ * @brief 写入一个状态的半字节前驱码，保留同字节的另一状态。
+ * @param[in] state3 有效紧凑状态下标。
+ * @param[in] code3 低 4 位有效的动作或特殊标记。
+ */
 static void bfs_parent_code_set3(uint16_t state3, uint8_t code3)
 {
     uint8_t *packed3 = &bfs_parent_code3[state3 >> 1];
@@ -2760,6 +2778,13 @@ static bool try_push_shortcut_bomb_c(Pos3* cur_p) {
 #endif
 }
 
+/**
+ * @brief 从炸墙结束位姿规划识别路线，保存对象顺序和新的末端位姿。
+ * @param[in] external_map 非空 12x16 地图，应与炸墙后的模拟地图一致。
+ * @pre 已成功调用 plan_bomb_phase3，相关状态尚未复位。
+ * @note 输出复用 level3_commands3；未执行炸墙初始化报告错误 81，
+ * 识别规划失败报告错误 82。对象数较大时切换有界内存策略。
+ */
 void plan_explore_phase3(char external_map[12][16])
 {
     /* This phase must follow plan_bomb_phase3(). */
@@ -2912,6 +2937,13 @@ void plan_explore_phase3(char external_map[12][16])
  * temporary bomb prefix lives on the caller stack, so static RAM does not
  * increase. Recognition commands remain lowercase and expected_targets3[]
  * keeps the same order as those lowercase commands.
+ */
+/**
+ * @brief 依次规划炸墙和识别，并拼接为第三关准备阶段的完整命令。
+ * @param[in,out] external_map 非空 12x16 地图，会写回模拟炸墙结果。
+ * @note 当前输出和持久准备副本分别位于 level3_commands3 与
+ * bomb_explore_commands3；总长度必须为终止符留出一个字节。
+ * 任一步失败立即返回，调用者通过 level3_error3/error_code3 判断结果。
  */
 void plan_bomb_explore_phase3(char external_map[12][16])
 {
@@ -3701,6 +3733,13 @@ static bool level3_multi_push_solve3(
     return (path_len3 == best_cost3);
 }
 
+/**
+ * @brief 根据识别后的标签配对箱目标，生成最终推箱路线。
+ * @param[in] external_map 非空 12x16 地图，包含识别结果及炸墙后的地形。
+ * @pre 准备阶段末端位姿和炸弹状态仍有效。
+ * @note 优先尝试多箱 Beam；满足条件时保留排列搜索回退。结果发布到
+ * level3_commands3/level3_steps3；失败检查 level3_error3 和错误码。
+ */
 void plan_push_phase3(char external_map[12][16]) {
     memcpy(dynamic_map, external_map, sizeof(dynamic_map));
     push_steps3 = 0;
@@ -4698,6 +4737,12 @@ static bool level3_find_all_bombs_plan_c(
     return true;
 }
 
+/**
+ * @brief 复位第三关状态，规划炸弹任务并更新模拟地形与末端位姿。
+ * @param[in,out] external_map 非空 12x16 地图，'*' 表示炸弹，'@' 表示玩家。
+ * @note 炸弹超过竞赛上限报告错误 70；地图缺少玩家时沿用 (1,5)。
+ * 这里仅规划并模拟炸墙，不向电机发送指令。
+ */
 void plan_bomb_phase3(char external_map[12][16])
 {
     level3_internal_reset3();
@@ -5178,6 +5223,11 @@ static bool joint_append_tail_and_targets3(
     return true;
 }
 
+/**
+ * @brief 保留的联合规划入口，允许在既定炸弹任务之间插入识别动作。
+ * @param[in,out] external_map 非空 12x16 地图，按内部模拟结果回写。
+ * @note 供方案比较和兼容调用；当前统一准备入口使用顺序炸墙再识别。
+ */
 void plan_joint_bomb_explore_phase3(char external_map[12][16])
 {
     /* Legacy competition version: use the already selected bomb sequence, but allow
@@ -6450,6 +6500,10 @@ void level3_vision_finished3(char map3[12][16], char variety3)
     level3_publish_easy_state3();
 }
 
+/**
+ * @brief 复位第三关内部状态、分段接口与公开输出。
+ * @note 若需清空跨关共享工作区，使用统一接口 sokoban_reset。
+ */
 void level3_reset3(void)
 {
     level3_easy_reset3();

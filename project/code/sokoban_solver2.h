@@ -1,3 +1,9 @@
+/**
+ * @file sokoban_solver2.h
+ * @brief 第二关识别路线与带标签推箱规划接口。
+ * @details 按准备、识别回填、推箱顺序调用；阶段之间保留探索末端位姿。
+ * 输出为模块静态缓冲区，不能释放或跨复位保存其内容。
+ */
 #ifndef SOKOBAN_SOLVER2_H
 #define SOKOBAN_SOLVER2_H
 

@@ -1,5 +1,11 @@
 
 
+/**
+ * @file menu.c
+ * @brief IPS200 层级菜单、四键导航和有界参数编辑。
+ * @details 所有节点静态创建，参数通过指针原地修改；菜单本身不保存 Flash。
+ * @pre 屏幕和按键已初始化，按键扫描中断持续运行。
+ */
 #include "menu.h"
 extern uint8  num_box2;
 extern uint8  num_box3;
@@ -39,6 +45,7 @@ static option X_Kd;
 static option Y_Kp;
 static option Y_Kd;
 
+/** @brief 建立主菜单及箱数、X/Y 增益、加速阈值参数绑定。 */
 void App_MenuInit(void)
 {
     // 参数初始化   
@@ -76,6 +83,11 @@ void App_MenuInit(void)
 
 // 普通菜单项初始化
 
+/**
+ * @brief 清空节点导航状态，初始化普通菜单项。
+ * @param[out] opt 节点，NULL 时直接返回。
+ * @param[in] name 显示名称，保存指针而不复制字符串。
+ */
 void Menu_OptionInit(
     option *opt,
     char *name
@@ -107,6 +119,12 @@ void Menu_OptionInit(
 
 // 参数菜单项初始化
 
+/**
+ * @brief 初始化直接编辑业务参数的菜单项。
+ * @param[out] opt 非空节点。
+ * @param[in] name 生命周期覆盖菜单运行的名称字符串。
+ * @param[in] param 生命周期覆盖菜单运行的参数描述对象。
+ */
 void Menu_ParamOptionInit(
     option *opt,
     char *name,
@@ -123,6 +141,12 @@ void Menu_ParamOptionInit(
 
 // 功能菜单项初始化
 
+/**
+ * @brief 初始化进入时执行回调的功能菜单项。
+ * @param[out] opt 非空节点。
+ * @param[in] name 生命周期覆盖菜单运行的显示名称。
+ * @param[in] action 无参回调，在菜单主循环上下文执行。
+ */
 void Menu_ActionOptionInit(
     option *opt,
     char *name,
@@ -139,6 +163,15 @@ void Menu_ActionOptionInit(
 
 // float参数初始化
 
+/**
+ * @brief 绑定浮点参数、步长、范围及显示精度，不修改目标变量当前值。
+ * @param[out] param 参数描述对象，NULL 时不操作。
+ * @param[in] target 有效业务变量指针。
+ * @param[in] step 每次按键的调节步长。
+ * @param[in] min 允许下限。
+ * @param[in] max 允许上限，调用方保证不小于 min。
+ * @param[in] decimals 显示小数位数。
+ */
 void Menu_ParamFloatInit(
     Parameter *param,
     float *target,
@@ -166,6 +199,14 @@ void Menu_ParamFloatInit(
 
 // int16参数初始化
 
+/**
+ * @brief 绑定有符号 16 位参数，不修改其当前值。
+ * @param[out] param 描述对象，NULL 时不操作。
+ * @param[in] target 有效业务变量指针。
+ * @param[in] step 正调节步长。
+ * @param[in] min 允许下限。
+ * @param[in] max 允许上限，须不小于 min。
+ */
 void Menu_ParamInt16Init(
     Parameter *param,
     int16 *target,
@@ -192,6 +233,14 @@ void Menu_ParamInt16Init(
 
 // uint16参数初始化
 
+/**
+ * @brief 绑定无符号 16 位参数，不修改其当前值。
+ * @param[out] param 描述对象，NULL 时不操作。
+ * @param[in] target 有效业务变量指针。
+ * @param[in] step 调节步长。
+ * @param[in] min 允许下限。
+ * @param[in] max 允许上限，须不小于 min。
+ */
 void Menu_ParamUint16Init(
     Parameter *param,
     uint16 *target,
@@ -218,6 +267,14 @@ void Menu_ParamUint16Init(
 
 // uint16参数初始化
 
+/**
+ * @brief 绑定无符号 8 位参数，不修改其当前值。
+ * @param[out] param 描述对象，NULL 时不操作。
+ * @param[in] target 有效业务变量指针。
+ * @param[in] step 调节步长。
+ * @param[in] min 允许下限。
+ * @param[in] max 允许上限，须不小于 min。
+ */
 void Menu_ParamUint8Init(
     Parameter *param,
     uint8 *target,
@@ -244,6 +301,13 @@ void Menu_ParamUint8Init(
 
 // 添加子菜单
 
+/**
+ * @brief 将子节点追加到父节点，并建立返回上层所需的父指针。
+ * @param[in,out] parent 已初始化且仍有容量的父节点。
+ * @param[in,out] child 待添加子节点。
+ * @return 1 表示成功；空指针或容量已满返回 0。
+ * @pre 调用方保证无环，不将同一节点重复加入树。
+ */
 uint8 Menu_AddChild(
     option *parent,
     option *child
@@ -379,6 +443,11 @@ static void Menu_ShowParameterValue(
 
 // 显示菜单
 
+/**
+ * @brief 根据节点的 cursor/top 绘制当前菜单及参数值。
+ * @param[in] menu 当前菜单节点。
+ * @pre IPS200 已初始化，节点及关联参数指针有效。
+ */
 void Menu_Display(option *menu)
 {
     if(menu == NULL)
@@ -982,6 +1051,12 @@ static void Menu_EditParameter(
 
 // 菜单运行
 
+/**
+ * @brief 阻塞处理菜单导航、参数编辑与功能回调。
+ * @param[in,out] root 已初始化的根节点。
+ * @note KEY1/2 移动，KEY3 进入，KEY4 返回；根菜单返回操作结束循环。
+ * 参数通过绑定指针立即更新，持久化由调用方负责。
+ */
 void Menu_Run(option *root)
 {
     if(root == NULL)
@@ -1114,6 +1189,7 @@ void Menu_Run(option *root)
         }
     }
 }
+/** @brief 运行由 App_MenuInit 建立的主菜单，返回后可保存配置。 */
 void Menu_Run_Main(void)
 {
 	Menu_Run(&menu_main);

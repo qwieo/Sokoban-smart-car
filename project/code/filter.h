@@ -1,5 +1,10 @@
 
 
+/**
+ * @file filter.h
+ * @brief 姿态处理与识别位姿历史接口，函数契约见 filter.c。
+ * @details 每轴独立保存滤波历史；history 中 Vector3u16.z 保存离散朝向。
+ */
 #ifndef __FILTER_H__
 #define __FILTER_H__
 #include <math.h>

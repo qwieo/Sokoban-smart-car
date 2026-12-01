@@ -1,3 +1,8 @@
+/**
+ * @file sokoban_map1.c
+ * @brief 将第一关字符地图解析为墙体底图、玩家、箱子和目标坐标。
+ * @details 动态元素与静态墙分离保存；容量溢出通过 map_parse_error1 发布。
+ */
 #include "sokoban_types1.h"
 #include <string.h>
 

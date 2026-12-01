@@ -1,5 +1,11 @@
 
 
+/**
+ * @file art.h
+ * @brief 视觉通信帧格式、接收状态和应用接口。
+ * @details 地图载荷 192 字节、命令载荷 9 字节。中断写入共享缓冲区，
+ * 主循环应在相应完成标志有效时读取；接口细节见 art.c。
+ */
 #ifndef __ART__H__
 #define __ART__H__
 #include "zf_common_headfile.h"
@@ -17,6 +23,7 @@
 
 #define FRAME_HEADER_FLAG 245
 #define FRAME_TAIL_FLAG   246
+/** @brief 地图、命令及标志帧共用的逐字节接收状态。 */
 typedef enum {
     STATE_WAIT_HEADER=0,
     STATE_RECEIVE_DATA,      

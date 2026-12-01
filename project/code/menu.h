@@ -1,5 +1,11 @@
 
 
+/**
+ * @file menu.h
+ * @brief IPS200 参数菜单的数据结构和公共接口。
+ * @details option 保存父子关系与滚动位置；Parameter 按 type 选择联合体
+ * 成员，并直接引用业务变量。节点、名称和参数对象须在菜单运行期间有效。
+ */
 #ifndef _MENU_H_
 #define _MENU_H_
 

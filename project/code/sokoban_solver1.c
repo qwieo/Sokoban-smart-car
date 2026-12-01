@@ -1,3 +1,10 @@
+/**
+ * @file sokoban_solver1.c
+ * @brief 第一关固定内存加权 A* 推箱规划器。
+ * @details 状态由可达区域代表格、排序箱子位置和已使用目标掩码组成。
+ * 箱子进入未使用目标后消失；按权重 4、6、2、1 尝试，受节点池及
+ * 路径容量限制，不保证全局最短路线。共享工作区要求各关串行运行。
+ */
 #include "sokoban_map1.h"
 #include "sokoban_solver1.h"
 #include "sokoban_workspace.h"
@@ -90,6 +97,10 @@ static bool l1_inside(int x, int y)
     return x >= 0 && x < L1_W && y >= 0 && y < L1_H;
 }
 
+/**
+ * @brief 原地排序箱子位置，消除同类箱子交换编号产生的重复状态。
+ * @param[in,out] boxes 当前箱子数组，处理前 l1_box_count 项。
+ */
 static void l1_sort_boxes(uint8_t boxes[MAX_BOXES1])
 {
     for (int i = 0; i < l1_box_count - 1; i++) {
@@ -222,6 +233,12 @@ static uint16_t l1_heap_pop(void)
     return result;
 }
 
+/**
+ * @brief 在当前墙和箱子障碍下，以 BFS 计算玩家步行距离。
+ * @param[in] start 有效格子编码。
+ * @param[in] boxes 当前箱子位置，L1_REMOVED 表示已消失。
+ * @note 写入共享距离与占用表，距离 0xFF 表示不可达。
+ */
 static void l1_build_reachability(uint8_t start,
                                   const uint8_t boxes[MAX_BOXES1])
 {
@@ -252,6 +269,12 @@ static void l1_build_reachability(uint8_t start,
 /* Canonicalize every exact player cell in the same reachable component to
  * the component's smallest row-major cell.  A compact row flood is cheaper
  * than another 192-entry queue and needs only 48 bytes of bounded stack. */
+/**
+ * @brief 以连通区域内最小格子编码规范化玩家位置。
+ * @param[in] start 玩家当前有效格子。
+ * @param[in] boxes 当前箱子障碍集合。
+ * @return 玩家所在可达区域的代表格，用于状态哈希判重。
+ */
 static uint8_t l1_region_anchor(uint8_t start,
                                 const uint8_t boxes[MAX_BOXES1])
 {
@@ -374,6 +397,13 @@ static bool l1_build_goal_distances(void)
 }
 
 /* Minimum bipartite assignment of remaining generic boxes to unused goals. */
+/**
+ * @brief 以子集 DP 求剩余箱子与未使用目标的最小匹配代价。
+ * @param[in] boxes 当前箱子位置集合。
+ * @param[in] used_goal_mask 已消耗目标的掩码。
+ * @return 推动距离估计；数量不匹配或无可行匹配时为 0xFFFF。
+ * @pre 已计算各目标的静态反向推动距离。
+ */
 static uint16_t l1_heuristic(const uint8_t boxes[MAX_BOXES1],
                              SokobanBoxMask used_goal_mask)
 {
@@ -439,6 +469,14 @@ static uint16_t l1_weighted_f(uint16_t g, uint16_t h, uint8_t weight)
     return f > 65535U ? 65535U : (uint16_t)f;
 }
 
+/**
+ * @brief 在固定节点池内进行一次指定权重的推箱搜索。
+ * @param[in] start_player 起始格子编码。
+ * @param[in] start_boxes 已排序的初始箱子集合。
+ * @param[in] weight 启发式权重，评价值为 g + weight*h。
+ * @return 成功终点节点下标；失败为 L1_NO_NODE。
+ * @note 每次重置哈希与堆，容量耗尽通过对应全局标志记录。
+ */
 static uint16_t l1_run_search(uint8_t start_player,
                               const uint8_t start_boxes[MAX_BOXES1],
                               uint8_t weight)
@@ -639,6 +677,12 @@ static int l1_build_walk_path(uint8_t start, uint8_t goal,
     return len;
 }
 
+/**
+ * @brief 沿父链恢复推箱动作，并补齐每次推动前的玩家步行路径。
+ * @param[in] goal_idx 有效终点节点下标。
+ * @return 完整结果能写入输出缓冲区时为 true。
+ * @note 成功时发布 final_commands1、final_steps1 和 final_path_len。
+ */
 static bool l1_reconstruct(uint16_t goal_idx)
 {
     int chain_len = 0;
@@ -715,6 +759,12 @@ static bool l1_reconstruct(uint16_t goal_idx)
     return true;
 }
 
+/**
+ * @brief 校验已解析地图，尝试不同权重的 A* 并发布第一关路径。
+ * @pre 先调用 parse_map_with_vision1，且共享工作区未被其他规划器使用。
+ * @note 结果通过 final_commands1/final_steps1 和 sokoban_error1 返回。
+ * 无箱且无目标时正常返回空路径，其他失败按输入、容量或无解分类。
+ */
 void solve_sokoban1(void)
 {
     final_steps1 = 0;
@@ -805,6 +855,10 @@ void solve_sokoban1(void)
     g_l1_astar_result1 = -2;
 }
 
+/**
+ * @brief 清空第一关输出、诊断、地图状态及共享工作区。
+ * @pre 命令已消费完毕，所有规划器均处于空闲状态。
+ */
 void clear_sokoban_memory1(void)
 {
     sokoban_workspace_clear();

@@ -1,5 +1,11 @@
 
 
+/**
+ * @file pid.h
+ * @brief PID 状态结构、共享控制器及模糊 PD 接口。
+ * @details 模糊控制的误差单位为 cm，速度为 dm/s，周期为 s；
+ * 普通 PID 的输入和输出单位由各控制环约定，详见 pid.c。
+ */
 #ifndef __PID_H__
 #define __PID_H__
 #include "zf_common_headfile.h"

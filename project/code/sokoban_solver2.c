@@ -1,3 +1,10 @@
+/**
+ * @file sokoban_solver2.c
+ * @brief 第二关识别顺序优化与带类别标签的推箱规划。
+ * @details 准备阶段访问 N-1 个待识别对象；小规模使用压缩子集 DP，
+ * 较大规模使用有界内存策略。推箱优先采用逐箱完成的顺序规划，
+ * 重复标签场景允许既有协同搜索分支。阶段复用共享工作区，不可重入。
+ */
 #include "zf_common_headfile.h"
 #include <string.h>
 #include <stdlib.h>
@@ -948,6 +955,13 @@ static void SOKOBAN_UNUSED_FN2 search_tsp_iterative2(Pos2 start_p,
 // ============================================================================
 // ??????? 1???????????j?h???
 // ============================================================================
+/**
+ * @brief 从玩家位置规划识别路线，并保存识别目标顺序和末端位姿。
+ * @param[in] external_map 有效 12x16 地图，包含玩家 '@' 和未知 '$'/'.'。
+ * @note 输入复制到内部地图；结果发布到 explore_commands2、explore_steps2、
+ * expected_targets2/expected_cnt2，失败状态见 sokoban_error2。
+ * 目标顺序与命令串中的小写识别动作对应，识别标签必须按此顺序回填。
+ */
 void plan_explore_phase2(char external_map[12][16]) {
     memcpy(dynamic_map, external_map, sizeof(dynamic_map));
     explore_steps2 = 0;
@@ -1822,6 +1836,12 @@ static void strict_beam_keep_candidate2(const SokobanStrictBeamState2 *candidate
         strict_beam_next2[worst2] = *candidate2;
 }
 
+/**
+ * @brief 对超出精确子集规模的箱数执行有界宽度逐箱顺序搜索。
+ * @param[in] start_player2 准备阶段结束后的玩家格子编码。
+ * @return 找到并恢复可执行路线时为 true。
+ * @note Beam 保留有限候选，不保证最优解或找到所有存在的解。
+ */
 static bool find_best_strict_beam_plan2(uint8_t start_player2)
 {
     if (!safe_direct_mode_supported() || !strict_prepare_targets2()) return false;
@@ -2024,6 +2044,12 @@ static int strict_rebuild_transition2(SokobanBoxMask completed_mask2,
     return reverse_len2 + 1;
 }
 
+/**
+ * @brief 在完成箱子掩码和玩家位置上搜索逐箱完成的最短顺序。
+ * @param[in] start_player2 准备阶段结束后的玩家格子编码。
+ * @return 找到并恢复符合逐箱规则的路线时为 true。
+ * @pre 箱数不超过 SOKOBAN_LEVEL2_STRICT_EXACT_MAX_BOXES。
+ */
 static bool find_best_strict_subset_plan2(uint8_t start_player2)
 {
     if (num_dyn_boxes > SOKOBAN_LEVEL2_STRICT_EXACT_MAX_BOXES) {
@@ -3093,6 +3119,13 @@ static bool find_duplicate_cooperative_plan2(
     return false;
 }
 
+/**
+ * @brief 补全剩余未知标签、校验类别数量并规划推箱路线。
+ * @param[in] external_map 有效 12x16 地图，已按识别顺序回填已知标签。
+ * @pre 准备阶段成功，保存的 explore_end_pos 与实际执行末端一致。
+ * @note 成功时设置 push_commands2、push_steps2、push_plan_mode2。
+ * 无可行路线可能保持 PUSH_PLAN_NONE2 且错误码为 0，调用者需共同检查。
+ */
 void plan_push_phase2(char external_map[12][16])
 {
     memcpy(dynamic_map, external_map, sizeof(dynamic_map));
@@ -3256,6 +3289,11 @@ void plan_push_phase2(char external_map[12][16])
     return;
 }
 
+/**
+ * @brief 清空第二关两阶段输出、识别目标、搜索历史和共享工作区。
+ * @pre 两阶段命令均已消费，所有规划器空闲。
+ * @note 准备阶段与推箱阶段之间不可调用，否则末端位姿会丢失。
+ */
 void clear_sokoban_memory2(void)
 {
     /* Use only before a fresh run or after all level-2 commands finish. */

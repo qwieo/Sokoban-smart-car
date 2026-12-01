@@ -1,3 +1,9 @@
+/**
+ * @file sokoban.c
+ * @brief 分发各关规划请求，统一命令、错误、识别回填和复位接口。
+ * @details 接口参数和所有权契约见 sokoban.h；本文件不实现路径搜索，
+ * 不负责命令发送，也不等待硬件执行完成。
+ */
 #include "sokoban.h"
 
 #include <stddef.h>
@@ -10,6 +16,7 @@
 
 static char sokoban_empty_commands[] = "";
 
+/** @brief 检查关卡枚举是否处于三个已实现关卡的连续取值范围。 */
 static int sokoban_is_valid_level(SokobanLevelId level)
 {
     return level >= SOKOBAN_LEVEL_1 && level <= SOKOBAN_LEVEL_3;
@@ -74,6 +81,12 @@ char *sokoban_commands(SokobanLevelId level, SokobanStage stage)
     }
 }
 
+/**
+ * @brief 按第二关目标序列回填标签，限制有效数量并跳过越界坐标。
+ * @param[in,out] map 12x16 地图，NULL 时不操作。
+ * @param[in] vision_stream 标签数组，NULL 时不操作。
+ * @param[in] vision_count 数组中的有效标签数。
+ */
 static void sokoban_apply_level2_vision(
     char map[SOKOBAN_MAP_ROWS][SOKOBAN_MAP_COLS],
     const char *vision_stream,
@@ -102,6 +115,12 @@ static void sokoban_apply_level2_vision(
     }
 }
 
+/**
+ * @brief 按第三关目标序列回填标签，保留未收到识别结果的格子。
+ * @param[in,out] map 12x16 地图，NULL 时不操作。
+ * @param[in] vision_stream 标签数组，NULL 时不操作。
+ * @param[in] vision_count 数组中的有效标签数。
+ */
 static void sokoban_apply_level3_vision(
     char map[SOKOBAN_MAP_ROWS][SOKOBAN_MAP_COLS],
     const char *vision_stream,

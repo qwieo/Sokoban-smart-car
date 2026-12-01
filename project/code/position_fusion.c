@@ -1,9 +1,19 @@
 
 
+/**
+ * @file position_fusion.c
+ * @brief 将编码器里程计预测和相机位置观测融合为平面位置。
+ * @details 预测先行、观测校正随后；首次有效观测建立位置基准。
+ * 世界 Y 更新取负号以配合相机图像坐标方向。
+ */
 #include "position_fusion.h" 
 #include <math.h> 
 #include <string.h> 
  
+/**
+ * @brief 清零融合状态，启用相机并设置校正权重和异常观测阈值。
+ * @param[out] fusion 状态实例，NULL 时直接返回。
+ */
 void PositionFusion_Init(PositionFusion_t *fusion) 
 { 
     if (fusion == 0) 
@@ -26,6 +36,14 @@ void PositionFusion_Init(PositionFusion_t *fusion)
     float residual_x; 
     float residual_y; 
  
+/**
+ * @brief 用相机观测校正位置，连续异常达到阈值时重新建立基准。
+ * @param[in,out] fusion 非空且已初始化的状态实例。
+ * @param[in] camera_x 相机 X 坐标，单位与融合位置一致。
+ * @param[in] camera_y 相机 Y 坐标。
+ * @return 1 表示已采纳观测，0 表示相机禁用或本次观测被拒绝。
+ * @warning 当前实现先读取 camera_enable 再检查指针，调用方不能传 NULL。
+ */
 uint8_t PositionFusion_CorrectCamera( 
     PositionFusion_t *fusion, 
     int16_t camera_x, 
@@ -109,6 +127,16 @@ uint8_t PositionFusion_CorrectCamera(
  
  
  
+/**
+ * @brief 将四轮增量转换为车体位移，再旋转到世界坐标系。
+ * @param[in,out] fusion 融合状态；NULL 或尚未建立观测基准时不更新位置。
+ * @param[in] cnt1 第 1 轮本周期编码器增量。
+ * @param[in] cnt2 第 2 轮本周期编码器增量。
+ * @param[in] cnt3 第 3 轮本周期编码器增量。
+ * @param[in] cnt4 第 4 轮本周期编码器增量。
+ * @param[in] gyro 偏航角，弧度；不是角速度。
+ * @note 使用 ENCODER_COUNT_PER_PIXEL 和 ODOM_SCALE_X/Y 完成单位换算。
+ */
 void PositionFusion_UpdateOdometry( 
     PositionFusion_t *fusion, 
     int16_t cnt1, 

@@ -1,3 +1,9 @@
+/**
+ * @file sokoban_solver3.h
+ * @brief 第三关炸墙、识别及推箱的阶段接口与公开诊断状态。
+ * @details 常规准备入口为 plan_bomb_explore_phase3；识别回填后再推箱。
+ * level3_commands3 是复用输出，准备阶段副本保存在 bomb_explore_commands3。
+ */
 #ifndef SOKOBAN_SOLVER3_H
 #define SOKOBAN_SOLVER3_H
 

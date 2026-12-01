@@ -1,3 +1,8 @@
+/**
+ * @file sokoban_workspace.c
+ * @brief 定义 OCRAM_CACHE 段中的唯一规划共享工作区。
+ * @details 链接脚本须提供该段映射；复位会覆盖所有关卡的临时数据。
+ */
 #include "sokoban_workspace.h"
 #include <string.h>
 

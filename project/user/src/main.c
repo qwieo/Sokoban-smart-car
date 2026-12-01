@@ -1,5 +1,13 @@
 
 
+/**
+ * @file main.c
+ * @brief RT1064 智能车启动、三关任务调度及周期运动控制。
+ * @details 主循环负责地图规划、识别握手与关卡切换；PIT_CH0 每 10 ms
+ * 扫描按键，PIT_CH3 每 5 ms 完成编码器、姿态、位置估计和电机控制。
+ * UART 中断在 art.c 中发布地图和应答。规划器共享静态工作区，串行调用。
+ * @note 主循环含无超时的握手等待，正常推进依赖外部模块持续应答。
+ */
 #include "zf_common_headfile.h"
 #include "vofa.h"
 #include "motor&motion.h"
@@ -14,6 +22,7 @@
 #include "menu.h"
 #include "flash.h"
 
+/** @brief 周期中断使用的位置融合状态，主循环读取其发布的位置估计。 */
 PositionFusion_t position_fusion;
 CameraMedianFilter_t camera_median_filter;
 
@@ -38,7 +47,9 @@ float new_gyro_x;
 float new_gyro_y;
 float new_gyro_z;
 
+/** @brief 按行存储的地图，每行固定 16 格，不要求以零结尾。 */
 char map_strings[12][16];
+/** @brief 依照规划器识别顺序收集标签，stream_counter 为当前有效长度。 */
 char vision_stream[20];
 uint8_t stream_counter;
 ////////////////////////////////////
@@ -56,6 +67,10 @@ fuzzy_pd_t fuzzy_x;
 fuzzy_pd_t fuzzy_y;
 
 /*  private function */
+/**
+ * @brief 初始化两个轴的模糊 PD 实例。
+ * @note 当前运动控制实际使用普通 X/Y 位置 PID，模糊调用保留在注释中。
+ */
 void PositionControl_Init(void)
 {
     FuzzyPosPD_Init(&fuzzy_x,FUZZY_AXIS_X);
@@ -64,6 +79,13 @@ void PositionControl_Init(void)
 
 
 
+/**
+ * @brief 阻塞发送命令帧：255、命令字节、CRC-8、254。
+ * @param[in] commands 有效的零终止命令串，零终止符不参与发送。
+ * @note 字节间延时 100 us。本函数不等待应答，外层按 cmd_received 重发。
+ * @warning 循环索引为 uint8_t，调用方必须保证命令长度不超过 255 字节；
+ * 当前实现不会将规划器较长的输出自动分段。
+ */
 void Polling_transmit(char * commands)
 {
 	uart_write_byte(UART_1,255);
@@ -78,6 +100,11 @@ void Polling_transmit(char * commands)
 
 
 
+/**
+ * @brief 每 5 ms 先执行里程计预测，有新相机帧时再校正并发布估计坐标。
+ * @pre M1..M4 和 gyroz 已在本周期更新，位置融合实例已初始化。
+ * @note 消费 camera_new_frame 标志，输出写入 estimated_x/estimated_y。
+ */
 void PositionEstimator_Task_5ms(void)
 {
     /*
@@ -109,6 +136,10 @@ void PositionEstimator_Task_5ms(void)
 
 float gyro_bias_temperature = 0.0f;
 float gyro_temperature = 0.0f;
+/**
+ * @brief 记录陀螺仪零偏校准时的温度参考。
+ * @param[in] temperature 参考温度，与温度补偿调用使用相同标度。
+ */
 void Gyro_SetBiasTemperature(float temperature)
 {
     gyro_bias_temperature = temperature;
@@ -116,6 +147,14 @@ void Gyro_SetBiasTemperature(float temperature)
 
 
 
+/**
+ * @brief 按当前温度与参考温度之差执行三轴线性补偿。
+ * @param[in] temperature 当前温度，标度须与校准系数一致。
+ * @param[in,out] gx 非空 X 轴角速度指针。
+ * @param[in,out] gy 非空 Y 轴角速度指针。
+ * @param[in,out] gz 非空 Z 轴角速度指针。
+ * @note 当前 PIT 控制流程未调用该辅助接口。
+ */
 void Gyro_TemperatureCompensate(float temperature,
                                 float *gx, float *gy, float *gz)
 {
@@ -128,6 +167,12 @@ void Gyro_TemperatureCompensate(float temperature,
 
 #define BUZZER_PWM   PWM1_MODULE3_CHB_B11
 
+/**
+ * @brief 播放单音，按 85% 发声和 15% 静音分配时长。
+ * @param[in] freq PWM 频率，Hz。
+ * @param[in] time_ms 总时长，ms。
+ * @note 阻塞调用，仅用于非实时启动提示。
+ */
 static void buzzer_note(uint32_t freq, uint32_t time_ms)
 {
     pwm_init(BUZZER_PWM, freq, PWM_DUTY_MAX / 2);
@@ -141,6 +186,7 @@ static void buzzer_note(uint32_t freq, uint32_t time_ms)
 
 
 
+/** @brief 阻塞播放已启用的五个启动提示音，其余乐句保留为禁用代码。 */
 void buzzer_fur_elise(void)
 {
     buzzer_note(659, 140);    // E5
@@ -233,6 +279,7 @@ void buzzer_fur_elise(void)
 #define REST    0
 
 
+/** @brief 乐谱单元：freq 为 Hz，time 为 ms；REST 代表休止。 */
 typedef struct
 {
     uint16_t freq;
@@ -243,6 +290,12 @@ typedef struct
 /*========================================================
  * 单音播放
  *========================================================*/
+/**
+ * @brief 播放乐谱单音或休止符，发声占比由 NOTE_GATE_PERCENT 决定。
+ * @param[in] freq 音调频率，Hz；REST 表示全程静音。
+ * @param[in] time 总时长，ms。
+ * @note 阻塞等待，不能在运动控制中断中调用。
+ */
 static void Buzzer_Note(
     uint16_t freq,
     uint16_t time)
@@ -551,6 +604,7 @@ static const MusicNote_t caishi_intro[] =
 /*========================================================
  * 初始化
  *========================================================*/
+/** @brief 以零占空比初始化蜂鸣器 PWM。 */
 void Buzzer_Init(void)
 {
     pwm_init(
@@ -563,6 +617,7 @@ void Buzzer_Init(void)
 /*========================================================
  * 停止
  *========================================================*/
+/** @brief 将蜂鸣器占空比置零，停止当前发声。 */
 void Buzzer_Stop(void)
 {
     pwm_set_duty(
@@ -576,6 +631,7 @@ void Buzzer_Stop(void)
  *
  * 阻塞式
  *========================================================*/
+/** @brief 顺序阻塞播放 caishi_intro 乐谱，播放后关闭蜂鸣器。 */
 void Buzzer_Play_Caishi(void)
 {
     uint16_t i;
@@ -592,6 +648,13 @@ void Buzzer_Play_Caishi(void)
     Buzzer_Stop();
 }
 /*  private function end */
+/**
+ * @brief 初始化板级外设和参数，运行三关地图、识别、执行状态机。
+ * @return 第三关完成或主循环被编译禁用时返回 0。
+ * @details 第一关直接规划推箱；第二、三关先规划准备路线，按识别点
+ * 收集标签并应答，再规划推箱路线。运动闭环持续由 PIT_CH3 中断执行。
+ * @note 退出菜单后保存参数；当前握手等待和地图等待没有超时处理。
+ */
 int main(void)
 {
   clock_init(SYSTEM_CLOCK_600M);  // 不可删除
@@ -655,8 +718,10 @@ int main(void)
 //		}
 		
 
+		/* 主循环只推进任务阶段；电机闭环在 5 ms 中断内独立更新。 */
 		switch (Game_level)
 		{
+			/* 第一关：有效地图 -> 推箱规划 -> 命令应答 -> 完成标志。 */
 			case Game1:
 				switch(Game_phase)
 				{
@@ -693,6 +758,7 @@ int main(void)
 				break;
 				
 ///////////////////////////////////////////		
+			/* 第二关：准备路径确定识别顺序，标签收齐后写回地图再推箱。 */
 			case Game2:
 				switch (Game_phase)
 				{
@@ -803,6 +869,7 @@ int main(void)
 				
 				
 ///////////////////////////////							
+			/* 第三关准备阶段包含炸墙与识别；推箱复用准备阶段的末端状态。 */
 			case Game3:
 				switch (Game_phase)
 				{
@@ -914,13 +981,19 @@ int main(void)
 	#endif
 	return 0;
 }
-#define STATIC_COUNT_MAX   100      // 5ms * 200 = 1s
+#define STATIC_COUNT_MAX   100      // 按 5 ms 调用计算，连续静止窗口为 0.5 s。
 #define BIAS_ALPHA         0.005f
 
 static uint16_t gyro_static_cnt = 0;
 
 
 
+/**
+ * @brief 四轮增量连续低于阈值后，缓慢跟踪静止陀螺仪零偏。
+ * @pre Processed_gyro 为已做安装补偿的角速度，M1..M4 为本周期增量。
+ * @note 计数达到 STATIC_COUNT_MAX 后使用 BIAS_ALPHA 更新；
+ * 当前 PIT 中调用被注释，启用时需保证固定 5 ms 周期。
+ */
 void Gyro_Bias_OnlineUpdate(void)
 {
     if(fabsf(M1) < 2&&
@@ -948,6 +1021,12 @@ void Gyro_Bias_OnlineUpdate(void)
 
 
 
+/**
+ * @brief 处理 10 ms 按键扫描和 5 ms 运动控制中断。
+ * @details CH3 顺序为编码器采样、IMU 转换与零偏扣除、低通滤波、
+ * 四元数更新、位置融合、位置/角度控制以及四轮 PWM 输出。
+ * @note 每路独立检查并清标志；末尾 __DSB 确保中断返回前完成访问。
+ */
 void PIT_IRQHandler(void)
 {
 		if(pit_flag_get(PIT_CH0))
@@ -1001,6 +1080,7 @@ void PIT_IRQHandler(void)
 
 
 
+/** @brief 转交无线串口接收事件，并清除 UART8 接收溢出标志。 */
 void LPUART8_IRQHandler(void)
 {
     if(kLPUART_RxDataRegFullFlag & LPUART_GetStatusFlags(LPUART8))

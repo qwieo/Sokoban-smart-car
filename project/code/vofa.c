@@ -1,5 +1,10 @@
 
 
+/**
+ * @file vofa.c
+ * @brief 通过无线串口输出 FireWater 文本帧和 JustFloat 浮点帧。
+ * @pre 无线串口已初始化；发送前由调用方填充 FW_Data 或 JF_Data。
+ */
 #include "zf_common_headfile.h"
 #include "vofa.h"
 
@@ -28,6 +33,11 @@
 static char data_str[12];
 FireWater_Struct FW_Data[CH_COUNT] = {[0 ... CH_COUNT-1] = {0, 0, 'd'}};//特殊初始化语法，将索引0到CH_COUNT-1的元素初始化为0, 0.0, 'd'}
 
+/**
+ * @brief 按通道类型发送逗号分隔的文本数据，最后一个有效类型通道换行。
+ * @note type 为 'd' 或 'f'；未知类型发送错误提示并跳过该通道。
+ * 每个数值由 12 字节暂存区格式化，过长文本可能被截断。
+ */
 void FireWater_Send()
 {
     for(uint8 i = 0; i < CH_COUNT; i++)
@@ -72,6 +82,10 @@ void FireWater_Send()
 //-----------------------------------------------------------------------------------------------
 JustFloat_Struct JF_Data;
 
+/**
+ * @brief 发送 CH_COUNT 个原始 float 字节及 00 00 80 7F 帧尾。
+ * @note 接收端应使用与 RT1064 相同的浮点表示和字节序。
+ */
 void JustFloat_Send()
 {
   JF_Data.tail[0] = 0x00;

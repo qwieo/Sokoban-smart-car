@@ -1,3 +1,8 @@
+/**
+ * @file sokoban_solver1.h
+ * @brief 第一关求解入口、错误码、命令结果与调试计数。
+ * @details final_commands1 由模块持有，以零终止；复位或再次规划会覆盖。
+ */
 #ifndef SOKOBAN_SOLVER1_H
 #define SOKOBAN_SOLVER1_H
 

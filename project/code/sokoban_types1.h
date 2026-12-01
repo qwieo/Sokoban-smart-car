@@ -1,3 +1,7 @@
+/**
+ * @file sokoban_types1.h
+ * @brief 第一关紧凑坐标类型和箱子存储容量别名。
+ */
 #ifndef SOKOBAN_TYPES1_H
 #define SOKOBAN_TYPES1_H
 

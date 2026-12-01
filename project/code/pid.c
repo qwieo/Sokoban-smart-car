@@ -1,19 +1,33 @@
 
 
+/**
+ * @file pid.c
+ * @brief 轮速增量 PID、位置式 PID 和按轴配置的模糊位置 PD。
+ * @details 控制器实例保存跨周期历史，须按固定周期串行调用。
+ * 普通 PID 增益包含离散周期影响；模糊 PD 通过 dt_s 显式计算变化率。
+ */
 #include  "zf_common_headfile.h"
 #include "pid.h"
 #define  Max 	7000
 extern volatile char back_home;
 /*************************************************************************
- *  函数名称：float constrain_float(float amt, float low, float high)
+ *  函数名称：PidIncCtrl
  *  功能说明：pid增量式控制器输出
  *  参数说明：
   * @param    pid     pid参数
-  * @param    error   pid输入误差
+  * @param    Encoder 当前反馈值
+  * @param    Target 目标值，单位与反馈一致
  *  函数返回：PID输出结果   注意输出结果已经包涵了上次结果
  *  修改时间：2020年4月1日
  *  备    注：
  *************************************************************************/
+/**
+ * @brief 更新增量 PID，输出累加到上周期结果并限制在 [-7000,7000]。
+ * @param[in,out] pid 非空控制器参数及历史。
+ * @param[in] Encoder 当前测量值。
+ * @param[in] Target 与测量同单位的目标值。
+ * @return 限幅后的累积控制输出。
+ */
 float PidIncCtrl(pid_param_t * pid, float Encoder,float Target)
 {
 
@@ -33,17 +47,26 @@ float PidIncCtrl(pid_param_t * pid, float Encoder,float Target)
 
 
 /*************************************************************************
- *  函数名称：float constrain_float(float amt, float low, float high)
+ *  函数名称：PidLocCtrl
  *  功能说明：pid位置式控制器输出
  *  参数说明：
   * @param    pid     pid参数
-  * @param    error   pid输入误差
+  * @param    Encoder 当前反馈值
+  * @param    Target 目标值，单位与反馈一致
  *  函数返回：PID输出结果
  *  修改时间：2020年4月1日
  *  备    注：
  *************************************************************************/
 
 
+/**
+ * @brief 更新位置式 PID，微分项作用于反馈增量并经过一阶滤波。
+ * @param[in,out] pid 非空控制器参数及历史。
+ * @param[in] Encoder 当前测量值。
+ * @param[in] Target 与测量同单位的目标值。
+ * @return P、限幅到 [-1,1] 的 I 项及 D 项之和；总输出不在此限幅。
+ * @note 误差绝对值小于 0.005 时清零误差和积分累计量。
+ */
 float PidLocCtrl(pid_param_t *pid, float Encoder, float Target)
 {
     float derivative_raw;
@@ -67,6 +90,11 @@ float PidLocCtrl(pid_param_t *pid, float Encoder, float Target)
     pid->out = pid->out_p +func_limit_ab(pid->out_i, -1.0f, 1.0f) +pid->out_d;
     return pid->out;
 }
+/**
+ * @brief 清零误差、输出和部分历史，保留增益。
+ * @param[in,out] pid 非空控制器实例。
+ * @note 现有实现不会清零 integrator、last_input 或 dinput。
+ */
 void PID_Reset(pid_param_t *pid)
 {
     pid->error=0;
@@ -513,6 +541,11 @@ static void fuzzy_clear_state(fuzzy_pd_t *controller)
 /*===========================================================
  * 初始化
  *==========================================================*/
+/**
+ * @brief 设置轴向论域、10 ms 计算周期、输出限制和微分滤波参数。
+ * @param[out] controller 控制器，NULL 时不操作。
+ * @param[in] axis 选择 X/Y 轴规则，非 Y 值沿用 X 轴配置。
+ */
 void FuzzyPosPD_Init(fuzzy_pd_t *controller,fuzzy_axis_t axis)
 {
     if (controller == NULL)
@@ -582,6 +615,10 @@ void FuzzyPosPD_Init(fuzzy_pd_t *controller,fuzzy_axis_t axis)
 /*===========================================================
  * Reset
  *==========================================================*/
+/**
+ * @brief 清空模糊 PD 动态历史，保留已配置参数。
+ * @param[in,out] controller 控制器，NULL 时不操作。
+ */
 void FuzzyPosPD_Reset(fuzzy_pd_t *controller)
 {
     if (controller == NULL)
@@ -711,6 +748,14 @@ static void fuzzy_calculate_gain(const fuzzy_pd_t *controller,
  *==========================================================*/
 
 
+/**
+ * @brief 根据位置误差和接近速度进行 3x3 模糊增益插值并输出 PD 指令。
+ * @param[in,out] controller 已初始化控制器；dt_s 必须为有效正值。
+ * @param[in] error_cm 目标减当前位置，厘米。
+ * @return 平移速度指令，dm/s；空指针或非有限误差返回 0。
+ * @note 首次运行及目标突变会抑制微分冲击；back_home 非零时输出限幅
+ * 使用 +/-15 dm/s，否则使用实例的 max_output_dmps。
+ */
 float FuzzyPosPD_Update(
     fuzzy_pd_t *controller,
     float error_cm)

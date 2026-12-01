@@ -1,5 +1,10 @@
 
 
+/**
+ * @file vofa.h
+ * @brief VOFA 调试通道结构及发送接口。
+ * @details FireWater 依据 type 选择整数或浮点字段；JustFloat 固定发送浮点。
+ */
 #ifndef _vofa_h_
 #define _vofa_h_
 
